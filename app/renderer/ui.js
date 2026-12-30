@@ -73,6 +73,8 @@ function render() {
   }
 }
 
+if (navigator.platform.startsWith('Mac')) { $('login').previousElementSibling.textContent = 'Open Pip at login'; $('login').setAttribute('aria-label', 'Open at login'); }
+
 // ---- wiring ----
 pip.onState((s) => { S = s; render(); });
 $('tabs').addEventListener('click', (e) => {

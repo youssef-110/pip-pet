@@ -19,7 +19,7 @@ a session is done, or when Claude is waiting on you.
 - **There when Claude is**: open the Claude desktop app or start `claude` in a terminal and Pip pops up and waves hello. Close the last one and it waves goodbye and leaves. Right-click to hide it until Claude needs you, or switch it off in Settings.
 - **Toys**: give Simba the cat the white cheese (under Wearing) and he eats it, three bites at a time.
 - **Picks up nicely**: drag Pip anywhere; it dangles and kicks while you carry it.
-- **Yours**: three sizes, sound on or off, start with Windows, and an update notice when a new version is out.
+- **Yours**: three sizes, sound on or off, open at login, and an update notice when a new version is out.
 - **Out of the way**: Pip hides when you go fullscreen and only pops up when a session is done or needs you.
 - **Works with a Claude subscription and with an API key**, because it listens to Claude Code hooks, not to your account.
 
@@ -38,7 +38,7 @@ Simba, Zuck, David, Lucy and Geralt keep their own colours; for them the colour 
 
 All artwork is drawn for this project as SVG; no game or show assets are used. David, Lucy and Geralt are unofficial fan art: Cyberpunk and The Witcher belong to CD PROJEKT RED, and this project is not affiliated with or endorsed by CD PROJEKT RED, Studio Trigger or Netflix. Spark and Nyx are fan tributes and not official artwork of Anthropic or of any game or show. Zuck is a cartoon parody and is not affiliated with or endorsed by the person it pokes fun at.
 
-Open Pip from the Start menu or the tray icon to choose. Launching Pip opens its app window, where you pick a character, watch your sessions live and change settings.
+Open Pip from the Start menu or the tray icon (on a Mac: Applications or the menu bar) to choose. Launching Pip opens its app window, where you pick a character, watch your sessions live and change settings.
 
 ![Pip app window](docs/app.png)
 
@@ -51,7 +51,7 @@ Pip is an Electron overlay window. On first launch it adds a few `type: "http"` 
 Claude Code then posts session events to `http://127.0.0.1:47821/hook`. Nothing leaves your machine.
 
 Hooks used: `UserPromptSubmit`, `PostToolUse`, `PermissionRequest`, `Notification`, `Stop`,
-`StopFailure`, `SessionEnd`. Remove them any time in **Settings > Remove hooks**. Uninstalling Pip removes them too.
+`StopFailure`, `SessionEnd`. Remove them any time in **Settings > Remove hooks**. Uninstalling Pip on Windows removes them too; on a Mac, remove them there before you delete the app.
 
 ## Run from source
 
@@ -61,6 +61,7 @@ npm install
 npm start        # run the pet
 npm test         # session logic and hook installer tests
 npm run dist     # build the Windows installer into app/dist
+npm run dist:mac # build Pip.app into app/dist (on a Mac); drag it into Applications
 npm run icon     # redraw the app and tray icons from Pip's drawing
 ```
 
@@ -69,8 +70,9 @@ The landing page is static: open `site/index.html`, or serve the `site` folder.
 
 ## Limits
 
-- Windows only for now. The fullscreen detection uses a Windows API.
-- "Claude is open" means a Claude desktop window, or a native `claude.exe` running in a terminal. If you installed Claude Code through npm, Pip appears on your first prompt instead of when the terminal opens.
+- There is a ready-made download for Windows only. On a Mac, build it from source (see above).
+- On a Mac, "Claude is open" means the Claude app is running, even with its window closed, or `claude` is running in a terminal.
+- On Windows, "Claude is open" means a Claude desktop window, or a native `claude.exe` running in a terminal. If you installed Claude Code through npm, Pip appears on your first prompt instead of when the terminal opens.
 - The installer is unsigned, so Windows SmartScreen asks once.
 - Hiding only triggers on true fullscreen. For windowed video, pick **Show > Only when Claude is done or needs me**.
 

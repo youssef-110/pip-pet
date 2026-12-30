@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { apply, mood, bubble, newer } = require('./sessions');
+const { apply, mood, bubble, newer, claudeOpen } = require('./sessions');
 const { withHooks, withoutHooks, EVENTS } = require('./hooks');
 
 const ev = (name, extra = {}) => ({ session_id: 'a', cwd: 'C:\\Users\\me\\api-server', hook_event_name: name, ...extra });
@@ -35,6 +35,15 @@ test('version comparison', () => {
   assert.equal(newer('1.10.0', '1.9.3'), true);
   assert.equal(newer('1.2.0', '1.2.0'), false);
   assert.equal(newer('1.1.9', '1.2.0'), false);
+});
+
+test('macOS: Claude counts as open for the desktop app or a terminal session only', () => {
+  assert.equal(claudeOpen('??       /Applications/Claude.app/Contents/MacOS/Claude\n'), true);
+  assert.equal(claudeOpen('ttys001  /Users/me/.local/bin/claude\n'), true);
+  assert.equal(claudeOpen('ttys001  claude\n'), true);
+  assert.equal(claudeOpen('??       /Users/me/.local/bin/claude\n??       /x/claude.app/Contents/MacOS/claude\n'), false, 'background helpers');
+  assert.equal(claudeOpen('??       /Applications/Claude.app/Contents/Frameworks/Claude Helper.app/Contents/MacOS/Claude Helper\nttys001  -zsh\n'), false);
+  assert.equal(claudeOpen(''), false);
 });
 
 test('needs outranks done across sessions', () => {

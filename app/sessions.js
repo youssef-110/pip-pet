@@ -62,4 +62,13 @@ function newer(a, b) {
   return false;
 }
 
-module.exports = { newer, apply, prune, mood, bubble, unacked };
+// macOS: is Claude open? Takes the output of `ps -axwwo tty=,comm=`. True for the desktop app, or a claude running in a terminal (one with a tty).
+function claudeOpen(ps, name = 'claude') {
+  const App = name[0].toUpperCase() + name.slice(1), app = `/${App}.app/Contents/MacOS/${App}`;
+  return ps.split('\n').some((l) => {
+    const [, tty, cmd] = l.match(/^\s*(\S+)\s+(.*?)\s*$/) || [];
+    return !!cmd && (cmd.endsWith(app) || (tty !== '??' && path.posix.basename(cmd) === name));
+  });
+}
+
+module.exports = { claudeOpen, newer, apply, prune, mood, bubble, unacked };

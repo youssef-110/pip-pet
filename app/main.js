@@ -2,16 +2,17 @@ const { app, BrowserWindow, Tray, Menu, ipcMain, screen, nativeImage, shell } = 
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, execFile } = require('child_process');
 const sessions = require('./sessions');
 const hooks = require('./hooks');
 const { CHARS, SKINS, ACCS } = require('./renderer/pet.js');
 
+const MAC = process.platform === 'darwin';
 const W = 300, H = 340, DONE_MS = 20000, BYE_MS = 1700;
 const map = new Map();
 let hooksOk = false, latest = null;
 let tempHidden = false;   // "Hide until Claude needs me" from the right-click menu
-let claudeRunning = process.platform !== 'win32'; // a Claude desktop window or a claude terminal session is open; the watcher reports it within two seconds
+let claudeRunning = process.platform !== 'win32' && !MAC; // a Claude desktop window or a claude terminal session is open; the watcher reports it within two seconds
 let greet = 'hello';      // the next show or hide is a hello or a goodbye: Pip waves
 let win, ui, tray, watcher, settings, fullscreen = false, shown = false, hideTimer, dragOff, hookNote = '';
 const ackTimers = new Map();
@@ -55,7 +56,17 @@ function emit() {
   }
   const state = { sessions: list, mood: sessions.mood(list), bubble: sessions.bubble(list), settings, note: hookNote, info };
   for (const w of [win, ui]) if (w && !w.isDestroyed()) w.webContents.send('state', state);
+  updateSpaces(list);
   updateVisibility(list);
+}
+// macOS has no fullscreen probe: a fullscreen app is its own Space, so "hide in fullscreen" means not joining those Spaces until there is an alert.
+let overFull;
+function updateSpaces(list) {
+  if (!MAC || !win || win.isDestroyed()) return;
+  const want = settings.mode !== 'auto' || sessions.unacked(list).length > 0;
+  if (want === overFull) return;
+  overFull = want;
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: want, skipTransformProcessType: true });
 }
 function updateVisibility(list = [...map.values()]) {
   const want = wantVisible(list);
@@ -121,24 +132,31 @@ function startServer() {
 }
 
 // ---- fullscreen watcher: Windows reports BUSY / D3D fullscreen / presentation as 2 / 3 / 4 ----
+function onProbe(fs_, run) {
+  if (fs_ === fullscreen && run === claudeRunning) return;
+  if (run !== claudeRunning) {
+    greet = run ? 'hello' : 'bye';
+    // Claude closed: sessions that never sent SessionEnd (a closed terminal) are over. Unread alerts stay.
+    if (!run) for (const [id, s] of map) if (s.acked) map.delete(id);
+  }
+  fullscreen = fs_; claudeRunning = run; emit();
+  greet = '';
+}
 function startWatcher() {
-  if (process.platform !== 'win32') return;
   // "Claude is open" = a claude.exe in a terminal, or the desktop app with a window. The app stays in the tray after its window closes, so its processes alone do not count.
   const name = /^\w+$/.test(process.env.PIP_WATCH || '') ? process.env.PIP_WATCH : 'claude'; // dev only: PIP_WATCH=notepad follows Notepad instead
+  if (MAC) {
+    const probe = () => execFile('/bin/ps', ['-axwwo', 'tty=,comm='], { maxBuffer: 8e6 }, (e, out) => onProbe(false, e ? true : sessions.claudeOpen(out, name))); // no probe: never hide Pip for a Claude we cannot see
+    probe(); setInterval(probe, 2000);
+    return;
+  }
+  if (process.platform !== 'win32') return;
   const ps = `$n='${name}';$t=Add-Type -MemberDefinition '[DllImport("shell32.dll")] public static extern int SHQueryUserNotificationState(out int s);' -Name Q -Namespace Pip -PassThru;` +
     `while($true){$s=0;[void]$t::SHQueryUserNotificationState([ref]$s);$c=@(Get-Process $n -ErrorAction SilentlyContinue | Where-Object { if ($_.Path -match 'WindowsApps|AnthropicClaude|Claude-Data') { $_.MainWindowHandle -ne 0 } else { $true } }).Count;[Console]::Out.WriteLine("$s $c");Start-Sleep -Milliseconds 1500}`;
   watcher = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', ps], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
   watcher.stdout.on('data', (d) => {
     const [n, c] = String(d).trim().split(/\r?\n/).pop().split(' ').map(Number);
-    const fs_ = n >= 2 && n <= 4, run = c > 0;
-    if (fs_ === fullscreen && run === claudeRunning) return;
-    if (run !== claudeRunning) {
-      greet = run ? 'hello' : 'bye';
-      // Claude closed: sessions that never sent SessionEnd (a closed terminal) are over. Unread alerts stay.
-      if (!run) for (const [id, s] of map) if (s.acked) map.delete(id);
-    }
-    fullscreen = fs_; claudeRunning = run; emit();
-    greet = '';
+    onProbe(n >= 2 && n <= 4, c > 0);
   });
   watcher.on('error', () => { claudeRunning = true; emit(); }); // no probe: never hide Pip for a Claude we cannot see
 }
@@ -168,7 +186,7 @@ function buildMenu() {
       { id: 'shy', name: 'Only when Claude is done or needs me' },
     ]) },
     { label: 'Sound', type: 'checkbox', checked: settings.sound, click: (i) => save({ sound: i.checked }) },
-    { label: 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => setLogin(i.checked) },
+    { label: MAC ? 'Open at login' : 'Start with Windows', type: 'checkbox', checked: app.getLoginItemSettings().openAtLogin, click: (i) => setLogin(i.checked) },
     { type: 'separator' },
     { label: 'Try it', submenu: [
       { label: 'Working', click: demo('UserPromptSubmit') },
@@ -197,7 +215,7 @@ function removeHooks() {
   try { hooks.uninstall(); hooksOk = false; } catch (e) { console.error(e.message); }
   emit();
 }
-// --hidden keeps the app window closed when Windows starts Pip at login
+// --hidden keeps the app window closed when Windows starts Pip at login; macOS reports wasOpenedAtLogin instead
 function setLogin(on) { app.setLoginItemSettings({ openAtLogin: !!on, args: ['--hidden'] }); buildMenu(); emit(); }
 
 // ---- update check: asks GitHub for the newest release tag, nothing about you is sent ----
@@ -217,7 +235,7 @@ function showUi() {
     width: 1060, height: 740, minWidth: 820, minHeight: 600, title: 'Pip', backgroundColor: '#fdebe6', autoHideMenuBar: true,
     icon: path.join(__dirname, 'assets', 'icon.png'), webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
-  ui.setMenu(null);
+  if (!MAC) ui.setMenu(null);
   ui.loadFile(path.join(__dirname, 'renderer', 'ui.html'));
   ui.on('closed', () => { ui = null; });
   // dev only: PIP_SHOT=<file.png> saves a screenshot of the app window for the README
@@ -236,6 +254,7 @@ function createWindow() {
   win = new BrowserWindow({
     width: W, height: H, x, y, show: false, frame: false, transparent: true, resizable: false, hasShadow: false,
     skipTaskbar: true, alwaysOnTop: true, focusable: false, fullscreenable: false,
+    ...(MAC && { type: 'panel', acceptFirstMouse: true }), // floats over fullscreen apps, and the first click reaches Pip
     webPreferences: { preload: path.join(__dirname, 'preload.js') },
   });
   win.setIgnoreMouseEvents(true, { forward: true });
@@ -267,21 +286,23 @@ ipcMain.on('drag', (_e, on) => {
 app.whenReady().then(() => {
   if (!primary) return;
   settings = loadSettings();
-  tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'assets', 'tray.png')));
+  const icon = path.join(__dirname, 'assets', 'tray.png');
+  tray = new Tray(MAC ? nativeImage.createFromBuffer(fs.readFileSync(icon), { scaleFactor: 2 }) : nativeImage.createFromPath(icon)); // 16pt in the menu bar
   tray.setToolTip('Pip');
-  tray.on('click', showUi);
+  if (!MAC) tray.on('click', showUi); // on macOS a click opens the menu
   buildMenu();
   createWindow();
   startServer();
   startWatcher();
   // First run only: start with Windows so Pip is there whenever Claude Code is. It is a normal setting afterwards.
   if (!settings.loginSet) { settings.loginSet = true; setLogin(true); save({}); }
-  if (!process.argv.includes('--hidden')) showUi();
+  if (!process.argv.includes('--hidden') && !(MAC && app.getLoginItemSettings().wasOpenedAtLogin)) showUi();
   checkUpdate();
   setInterval(checkUpdate, 6 * 60 * 60 * 1000);
 });
 // Launching Pip again opens the app window instead of silently doing nothing.
 app.on('second-instance', () => { if (app.isReady()) showUi(); });
+app.on('activate', () => { if (app.isReady() && settings) showUi(); }); // the macOS way of launching again
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', () => { if (win && !win.isDestroyed()) win.destroy(); });
 app.on('quit', () => { if (watcher) watcher.kill(); });

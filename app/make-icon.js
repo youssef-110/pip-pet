@@ -18,7 +18,7 @@ app.whenReady().then(async () => {
   const img = await win.webContents.capturePage();
   const dir = path.join(__dirname, 'assets');
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'icon.png'), img.resize({ width: 256, height: 256, quality: 'best' }).toPNG());
+  fs.writeFileSync(path.join(dir, 'icon.png'), img.resize({ width: 512, height: 512, quality: 'best' }).toPNG());
   fs.writeFileSync(path.join(dir, 'tray.png'), img.resize({ width: 32, height: 32, quality: 'best' }).toPNG());
   app.quit();
 });
